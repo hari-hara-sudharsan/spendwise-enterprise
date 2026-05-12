@@ -22,6 +22,7 @@ import { uploadReceipt } from '../../lib/storage';
 import RoleGuard from '../../components/RoleGuard';
 
 import { toast } from 'sonner';
+import { supabase } from '../../lib/supabase';
 
 export default function NewExpense() {
   const { addExpense, expenses } = useExpenses();
@@ -134,15 +135,49 @@ export default function NewExpense() {
     try {
       setSubmitting(true);
 
+      // Step 1 — Get the authenticated user
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+
+      if (!session) {
+        throw new Error('User is not authenticated.');
+      }
+
+      console.log('Authenticated user ID:', session.user.id);
+
       let receiptUrl: string | undefined;
 
       if (selectedFile) {
         receiptUrl = await uploadReceipt(selectedFile);
       }
 
+      // Step 2 — Insert with user_id
+      const { error } = await supabase
+        .from('expenses')
+        .insert([
+          {
+            user_id: session.user.id,
+            merchant: formData.merchant,
+            amount: Number(formData.amount),
+            category: formData.category,
+            expense_date: formData.date,
+            description: formData.description,
+            status: 'pending',
+            risk_level: riskLevel.toLowerCase(),
+            duplicate_flag: duplicateFound,
+            receipt_url: receiptUrl || null,
+          },
+        ]);
+
+      if (error) throw error;
+
+      // Refresh the expenses list in context
       await addExpense({
         ...formData,
         receiptUrl,
+      }).catch(() => {
+        // Ignore context refresh errors — the DB insert already succeeded
       });
 
       toast.success('Expense submitted successfully.', {
